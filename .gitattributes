@@ -7,5 +7,6 @@
 /phpstan.neon export-ignore
 /pint.json export-ignore
 /rector.php export-ignore
+/soda.php export-ignore
 /infection.json export-ignore
 * text=auto eol=lf

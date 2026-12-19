@@ -22,6 +22,7 @@
         "php": "^8.2"
     },
     "require-dev": {
+        "cosmira/soda": "^3.0",
         "infection/infection": "^0.29.14 || ^0.32.4",
         "laravel/pint": "^1.27",
         "phpstan/phpstan": "^2.1",
@@ -58,6 +59,7 @@
         "test:runtime": "@php vendor/bin/phpunit --testsuite Runtime",
         "lint": "@php vendor/bin/pint --test",
         "format": "@php vendor/bin/pint",
+        "soda": "@php vendor/bin/soda quality src --config=soda.php",
         "analyse": "@php vendor/bin/phpstan analyse --memory-limit=1G",
         "refactor": "@php vendor/bin/rector process",
         "refactor:check": "@php vendor/bin/rector process --dry-run",
@@ -65,6 +67,7 @@
             "@composer validate --strict",
             "@lint",
             "@analyse",
+            "@soda",
             "@refactor:check",
             "@test:coverage",
             "@test:mutation"

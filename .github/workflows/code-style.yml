@@ -25,3 +25,32 @@ jobs:
       - run: composer analyse
       - run: composer refactor:check
       - run: composer audit
+
+  soda:
+    name: Soda
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Checkout Soda
+        uses: actions/checkout@v7
+        with:
+          repository: cosmira/soda
+          ref: master
+          path: .tools/soda
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+
+      - name: Install Soda dependencies
+        run: composer install --working-dir=.tools/soda --no-dev --prefer-dist --no-interaction --no-progress
+
+      - name: Check source and PHPDoc contracts
+        run: php .tools/soda/soda quality src --config=soda.php

@@ -131,6 +131,15 @@ final class ScriptTest extends TestCase
         yield [-0.0];
     }
 
+    public function testNumericLoopsPreserveFloatingPointBoundsAndSteps(): void
+    {
+        $range = new Range(1.0, 2.0, 0.1);
+
+        $script = Lua::script()->for('i', $range, fn () => null);
+
+        self::assertSame("for i = 1.0, 2.0, 0.10000000000000001 do\nend\n", $script->toLua());
+    }
+
     public function testDynamicRanges(): void
     {
         self::assertSame("for i = first, last, step do\nend\n", (string) Lua::script()->for('i', new Range(Lua::var('first'), Lua::var('last'), Lua::var('step')), fn () => null));

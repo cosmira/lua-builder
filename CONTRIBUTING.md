@@ -25,7 +25,8 @@ tests supplement it. Strengthen tests or simplify redundant code when mutants
 survive; do not exclude source or disable mutators to improve the score. If a
 mutant is truly equivalent, explain the equivalence before changing a gate.
 
-`composer analyse` runs PHPStan; `composer refactor:check` checks Rector without
+`composer soda` checks source and PHPDoc contracts in `src/`.
+`composer analyse` runs PHPStan. `composer refactor:check` checks Rector without
 editing files. `composer refactor` applies its suggestions. Update README examples
 and CHANGELOG for public behavior changes. Keep all tools in `require-dev`.
 

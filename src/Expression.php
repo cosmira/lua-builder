@@ -9,8 +9,23 @@ use Stringable;
 
 final readonly class Expression implements Stringable
 {
-    private function __construct(private string $code, private ExpressionKind $kind = ExpressionKind::Value) {}
+    /**
+     * Track which Lua operations the emitted source can participate in.
+     */
+    private function __construct(
+        /**
+         * Lua source without a trailing semicolon.
+         */
+        private string $code,
+        /**
+         * Syntax category used to validate assignments and standalone calls.
+         */
+        private ExpressionKind $kind = ExpressionKind::Value,
+    ) {}
 
+    /**
+     * Keep expressions intact and encode PHP values as literals.
+     */
     public static function value(mixed $value): self
     {
         if ($value instanceof self) {
@@ -20,28 +35,47 @@ final readonly class Expression implements Stringable
         return new self(Literal::encode($value));
     }
 
+    /**
+     * Validate each part of a dotted reference independently.
+     */
     public static function name(string $name): self
     {
-        return new self(implode('.', array_map(Identifier::validate(...), explode('.', $name))), ExpressionKind::Reference);
+        $parts = array_map(Identifier::validate(...), explode('.', $name));
+
+        return new self(implode('.', $parts), ExpressionKind::Reference);
     }
 
-    /** Insert trusted Lua source without validation or escaping. */
+    /**
+     * Insert trusted Lua source without validation or escaping.
+     */
     public static function raw(string $code): self
     {
         return new self($code);
     }
 
-    /** @param list<string> $parameters */
+    /**
+     * Render an anonymous function with a fresh loop context.
+     *
+     * @param list<string> $parameters
+     */
     public static function function(array $parameters, Block $body): self
     {
-        return new self('function ('.Identifier::parameters($parameters).")\n".$body->renderIndented(false).'end');
+        $names = Identifier::parameters($parameters);
+
+        return new self('function ('.$names.")\n".$body->renderIndented(false).'end');
     }
 
+    /**
+     * Access a field by identifier using dot syntax.
+     */
     public function field(string $name): self
     {
         return new self($this->prefix().'.'.Identifier::validate($name), ExpressionKind::Reference);
     }
 
+    /**
+     * Select an assignable table entry using a literal key or a Lua expression.
+     */
     public function index(mixed $key): self
     {
         if ($key === null) {
@@ -51,20 +85,37 @@ final readonly class Expression implements Stringable
         return new self($this->prefix().'['.self::value($key).']', ExpressionKind::Reference);
     }
 
+    /**
+     * Invoke this expression and keep its result available to the enclosing expression.
+     */
     public function call(mixed ...$arguments): self
     {
         return new self($this->prefix().'('.self::arguments($arguments).')', ExpressionKind::Call);
     }
 
+    /**
+     * Use colon syntax so Lua passes the receiver as the implicit first argument.
+     */
     public function method(string $name, mixed ...$arguments): self
     {
-        return new self($this->prefix().':'.Identifier::validate($name).'('.self::arguments($arguments).')', ExpressionKind::Call);
+        $method = $this->prefix().':'.Identifier::validate($name);
+
+        return new self($method.'('.self::arguments($arguments).')', ExpressionKind::Call);
     }
 
-    /** @internal */
+    /**
+     * Group the operation and protect negative bases from exponentiation precedence.
+     *
+     * @internal
+     */
     public function binary(string $operator, mixed $right): self
     {
-        if (! in_array($operator, ['+', '-', '*', '/', '%', '^', '..', '<', '>', '<=', '>=', '==', '~=', 'and', 'or'], true)) {
+        $operators = [
+            '+', '-', '*', '/', '%', '^', '..',
+            '<', '>', '<=', '>=', '==', '~=', 'and', 'or',
+        ];
+
+        if (! in_array($operator, $operators, true)) {
             throw new InvalidArgumentException('Unsupported Lua binary operator: '.$operator);
         }
 
@@ -73,7 +124,11 @@ final readonly class Expression implements Stringable
         return new self('('.$left.' '.$operator.' '.self::value($right).')');
     }
 
-    /** @internal */
+    /**
+     * Apply a prefix operator with spacing that prevents accidental Lua comments.
+     *
+     * @internal
+     */
     public function unary(string $operator): self
     {
         if (! in_array($operator, ['-', 'not', '#'], true)) {
@@ -83,97 +138,155 @@ final readonly class Expression implements Stringable
         return new self('('.$operator.' '.$this.')');
     }
 
+    /**
+     * Add the right operand to the current expression at runtime.
+     */
     public function add(mixed $value): self
     {
         return $this->binary('+', $value);
     }
 
+    /**
+     * Subtract the right operand from the current expression.
+     */
     public function subtract(mixed $value): self
     {
         return $this->binary('-', $value);
     }
 
+    /**
+     * Multiply the grouped expression by the supplied factor.
+     */
     public function multiply(mixed $value): self
     {
         return $this->binary('*', $value);
     }
 
+    /**
+     * Generate Lua division with the current expression as the dividend.
+     */
     public function divide(mixed $value): self
     {
         return $this->binary('/', $value);
     }
 
+    /**
+     * Compute the remainder using Lua's floor division convention.
+     */
     public function modulo(mixed $value): self
     {
         return $this->binary('%', $value);
     }
 
+    /**
+     * Raise the current expression to the supplied exponent.
+     */
     public function power(mixed $value): self
     {
         return $this->binary('^', $value);
     }
 
+    /**
+     * Join operands with the Lua concatenation operator.
+     */
     public function concat(mixed $value): self
     {
         return $this->binary('..', $value);
     }
 
+    /**
+     * Test whether the current value falls below an exclusive upper bound.
+     */
     public function lessThan(mixed $value): self
     {
         return $this->binary('<', $value);
     }
 
+    /**
+     * Test whether the current value exceeds an exclusive lower bound.
+     */
     public function greaterThan(mixed $value): self
     {
         return $this->binary('>', $value);
     }
 
+    /**
+     * Test an inclusive upper bound in Lua.
+     */
     public function lessThanOrEqual(mixed $value): self
     {
         return $this->binary('<=', $value);
     }
 
+    /**
+     * Test an inclusive lower bound in Lua.
+     */
     public function greaterThanOrEqual(mixed $value): self
     {
         return $this->binary('>=', $value);
     }
 
+    /**
+     * Compare operands using Lua equality semantics.
+     */
     public function equals(mixed $value): self
     {
         return $this->binary('==', $value);
     }
 
+    /**
+     * Generate Lua's ~= comparison without evaluating either operand in PHP.
+     */
     public function notEquals(mixed $value): self
     {
         return $this->binary('~=', $value);
     }
 
+    /**
+     * Evaluate the right operand only when the left operand is truthy.
+     */
     public function and(mixed $value): self
     {
         return $this->binary('and', $value);
     }
 
+    /**
+     * Use the right operand as a fallback for false or nil.
+     */
     public function or(mixed $value): self
     {
         return $this->binary('or', $value);
     }
 
+    /**
+     * Reverse the sign of the grouped expression.
+     */
     public function negate(): self
     {
         return $this->unary('-');
     }
 
+    /**
+     * Convert Lua truthiness to the opposite boolean.
+     */
     public function not(): self
     {
         return $this->unary('not');
     }
 
+    /**
+     * Measure a string in bytes or apply Lua's length operator to a table.
+     */
     public function length(): self
     {
         return $this->unary('#');
     }
 
-    /** @internal */
+    /**
+     * Allow writes only to variables and table entries.
+     *
+     * @internal
+     */
     public function assign(mixed $value): Statement
     {
         if ($this->kind !== ExpressionKind::Reference) {
@@ -183,7 +296,11 @@ final readonly class Expression implements Stringable
         return Statement::raw($this.' = '.self::value($value).';');
     }
 
-    /** @internal */
+    /**
+     * Emit a standalone call and discard its return values.
+     *
+     * @internal
+     */
     public function statement(): Statement
     {
         if ($this->kind !== ExpressionKind::Call) {
@@ -193,24 +310,37 @@ final readonly class Expression implements Stringable
         return Statement::raw($this.';');
     }
 
+    /**
+     * Return the expression source without a statement terminator.
+     */
     public function toLua(): string
     {
         return $this->code;
     }
 
+    /**
+     * Embed the expression directly in a larger Lua fragment.
+     */
     public function __toString(): string
     {
         return $this->code;
     }
 
+    /**
+     * Wrap values that need parentheses before a call or field access.
+     */
     private function prefix(): string
     {
         return $this->kind === ExpressionKind::Value ? '('.$this->code.')' : $this->code;
     }
 
-    /** @param array<array-key, mixed> $arguments */
+    /**
+     * Encode call arguments in order, preserving embedded Lua expressions.
+     *
+     * @param array<array-key, mixed> $arguments
+     */
     private static function arguments(array $arguments): string
     {
-        return implode(', ', array_map(static fn (mixed $value): string => (string) self::value($value), $arguments));
+        return implode(', ', array_map(self::value(...), $arguments));
     }
 }

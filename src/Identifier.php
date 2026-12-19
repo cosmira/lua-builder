@@ -9,18 +9,34 @@ use InvalidArgumentException;
 /** @internal */
 final class Identifier
 {
-    private const RESERVED = ['and', 'break', 'do', 'else', 'elseif', 'end', 'false', 'for', 'function', 'goto', 'if', 'in', 'local', 'nil', 'not', 'or', 'repeat', 'return', 'then', 'true', 'until', 'while'];
+    /**
+     * Keywords reserved across the supported Lua versions.
+     */
+    private const RESERVED = [
+        'and', 'break', 'do', 'else', 'elseif', 'end', 'false', 'for',
+        'function', 'goto', 'if', 'in', 'local', 'nil', 'not', 'or', 'repeat',
+        'return', 'then', 'true', 'until', 'while',
+    ];
 
+    /**
+     * Reject keywords and names outside the portable Lua identifier syntax.
+     */
     public static function validate(string $name): string
     {
-        if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) !== 1 || in_array($name, self::RESERVED, true)) {
+        $valid = preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) === 1;
+
+        if (! $valid || in_array($name, self::RESERVED, true)) {
             throw new InvalidArgumentException('Invalid Lua identifier: '.$name);
         }
 
         return $name;
     }
 
-    /** @param array<array-key, string> $names */
+    /**
+     * Validate distinct names and join them in declaration order.
+     *
+     * @param array<array-key, string> $names
+     */
     public static function parameters(array $names): string
     {
         if (! array_is_list($names) || count(array_unique($names)) !== count($names)) {

@@ -158,7 +158,7 @@ Install PHP, Composer, and Lua first. Set `LUA_BIN` to your interpreter's name o
 absolute path; it defaults to `lua`. Runtime tests require a working interpreter.
 Coverage requires PCOV or an enabled Xdebug coverage driver.
 
-`composer check` runs Pint, PHPStan, Rector, tests, **100% line coverage**, and
+`composer check` runs Pint, PHPStan, Soda, Rector, tests, **100% line coverage**, and
 **100% mutation score** gates. GitHub Actions tests PHP 8.2–8.5, Lua 5.1–5.4, and
 LuaJIT. Reports are uploaded as CI artifacts. See [CONTRIBUTING.md](CONTRIBUTING.md)
 for individual commands, project structure, and release conventions.

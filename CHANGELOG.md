@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-20
+
+- Add Laravel Boost guidelines and a standalone agent skill for generating Lua from PHP.
+- Document installation with Composer and skill discovery with or without Boost.
+- No migration is required. Boost is optional.
+
+## 1.0.0 - 2026-10-13
 
 - Framework-independent PHP API for Lua values, expressions, calls, and blocks.
 - Fluent script builders, callback bodies, immutable expressions, and byte-preserving strings.

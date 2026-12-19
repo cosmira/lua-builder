@@ -29,6 +29,9 @@
         "rector/rector": "^2.5",
         "symfony/process": "^7.0 || ^8.0"
     },
+    "suggest": {
+        "laravel/boost": "Install Lua Builder guidelines and the agent skill in Laravel applications."
+    },
     "autoload": {
         "psr-4": {
             "Cosmira\\Lua\\": "src/"

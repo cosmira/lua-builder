@@ -30,15 +30,24 @@ decides where to save or execute it.
 
 ## Installation
 
-The development version is available directly from GitHub. In your PHP project:
-
 ```bash
-composer config repositories.cosmira-lua vcs https://github.com/cosmira/lua-builder
-composer require cosmira/lua-builder:dev-main
+composer require cosmira/lua-builder
 ```
 
 Load `vendor/autoload.php` when running the examples outside a framework.
-A stable Packagist release has not been published yet.
+
+If your Laravel application uses [Laravel Boost](https://laravel.com/docs/boost),
+run `php artisan boost:install` and select `cosmira/lua-builder` when prompted.
+Boost installs the [guidelines](resources/boost/guidelines/core.blade.php) and
+the [Lua Builder skill](resources/boost/skills/lua-builder/SKILL.md) for your agent.
+
+Without Boost, agents that read `.agents/skills` can use the same skill.
+Run these commands from the directory containing your application's `vendor` directory:
+
+```bash
+mkdir -p .agents/skills
+ln -s ../../vendor/cosmira/lua-builder/resources/boost/skills/lua-builder .agents/skills/
+```
 
 ## Three concepts
 

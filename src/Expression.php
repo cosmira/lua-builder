@@ -14,9 +14,11 @@ final readonly class Expression implements Stringable
      */
     private function __construct(
         /**
-         * Lua source without a trailing semicolon.
+         * Builder lines. A raw expression always occupies a single entry.
+         *
+         * @var non-empty-list<string>
          */
-        private string|Layout $code,
+        private array $lines,
         /**
          * Syntax category used to validate assignments and standalone calls.
          */
@@ -42,15 +44,36 @@ final readonly class Expression implements Stringable
     {
         $parts = array_map(Identifier::validate(...), explode('.', $name));
 
-        return new self(implode('.', $parts), ExpressionKind::Reference);
+        return new self([implode('.', $parts)], ExpressionKind::Reference);
     }
 
     /**
      * Insert trusted Lua source without validation or escaping.
      */
-    public static function raw(string|Layout $code): self
+    public static function raw(string $code): self
     {
-        return new self($code);
+        return new self([$code]);
+    }
+
+    /**
+     * Group conditions without changing the order of evaluation.
+     *
+     * @internal
+     *
+     * @param 'and'|'or'                       $operator
+     * @param non-empty-array<array-key, self> $conditions
+     */
+    public static function combine(string $operator, array $conditions): self
+    {
+        $first = array_shift($conditions);
+
+        if ($conditions === []) {
+            return $first;
+        }
+
+        $rest = array_map(fn (self $item) => $item->lines, $conditions);
+
+        return new self(Layout::infix($first->lines, $operator, $rest));
     }
 
     /**
@@ -62,7 +85,7 @@ final readonly class Expression implements Stringable
     {
         $names = Identifier::parameters($parameters);
 
-        return new self(Layout::stack('function ('.$names.')', $body->renderIndented(), 'end'));
+        return new self(['function ('.$names.')', ...$body->renderIndented(), 'end']);
     }
 
     /**
@@ -70,7 +93,7 @@ final readonly class Expression implements Stringable
      */
     public function field(string $name): self
     {
-        $field = Layout::line($this->prefix(), '.', Identifier::validate($name));
+        $field = Layout::wrap('', $this->prefix(), '.'.Identifier::validate($name));
 
         return new self($field, ExpressionKind::Reference);
     }
@@ -84,14 +107,16 @@ final readonly class Expression implements Stringable
             throw new InvalidArgumentException('A table key cannot be nil.');
         }
 
-        $index = self::value($key);
+        $index = Literal::encode($key);
 
         // Separate the subscript from a Lua long string's opening bracket.
-        if (str_starts_with((string) $index, '[')) {
-            $index = Layout::line(' ', $index, ' ');
+        if (str_starts_with($index[0], '[')) {
+            $index = Layout::wrap(' ', $index, ' ');
         }
 
-        return new self(Layout::line($this->prefix(), '[', $index, ']'), ExpressionKind::Reference);
+        $field = Layout::join($this->prefix(), '[', Layout::wrap('', $index, ']'));
+
+        return new self($field, ExpressionKind::Reference);
     }
 
     /**
@@ -107,7 +132,7 @@ final readonly class Expression implements Stringable
      */
     public function method(string $name, mixed ...$arguments): self
     {
-        $method = Layout::line($this->prefix(), ':', Identifier::validate($name));
+        $method = Layout::wrap('', $this->prefix(), ':'.Identifier::validate($name));
 
         return $this->invoke($method, $arguments);
     }
@@ -128,9 +153,11 @@ final readonly class Expression implements Stringable
             throw new InvalidArgumentException('Unsupported Lua binary operator: '.$operator);
         }
 
-        $left = str_starts_with((string) $this, '-') ? Layout::line('(', $this, ')') : $this;
+        $left = str_starts_with($this->lines[0], '-')
+            ? Layout::wrap('(', $this->lines, ')')
+            : $this->lines;
 
-        return new self(Layout::infix($left, $operator, [self::value($right)]));
+        return new self(Layout::infix($left, $operator, [Literal::encode($right)]));
     }
 
     /**
@@ -144,7 +171,7 @@ final readonly class Expression implements Stringable
             throw new InvalidArgumentException('Unsupported Lua unary operator: '.$operator);
         }
 
-        return new self(Layout::line('('.$operator.' ', $this, ')'));
+        return new self(Layout::wrap('('.$operator.' ', $this->lines, ')'));
     }
 
     /**
@@ -302,7 +329,7 @@ final readonly class Expression implements Stringable
             throw new InvalidArgumentException('Only a variable or table field can be assigned.');
         }
 
-        return Statement::raw(Layout::line($this, ' = ', self::value($value), ';'));
+        return Statement::simple(Layout::join($this->lines, ' = ', Literal::encode($value)));
     }
 
     /**
@@ -316,17 +343,19 @@ final readonly class Expression implements Stringable
             throw new InvalidArgumentException('Only a function call can be used as a statement.');
         }
 
-        return Statement::raw(Layout::line($this, ';'));
+        return Statement::simple($this->lines);
     }
 
     /**
-     * Preserve line boundaries when composing a larger expression.
+     * Keep builder line breaks separate from newlines inside raw Lua.
      *
      * @internal
+     *
+     * @return non-empty-list<string>
      */
-    public function layout(): string|Layout
+    public function layout(): array
     {
-        return $this->code;
+        return $this->lines;
     }
 
     /**
@@ -334,7 +363,7 @@ final readonly class Expression implements Stringable
      */
     public function toLua(): string
     {
-        return (string) $this->code;
+        return implode("\n", $this->lines);
     }
 
     /**
@@ -342,27 +371,34 @@ final readonly class Expression implements Stringable
      */
     public function __toString(): string
     {
-        return (string) $this->code;
+        return $this->toLua();
     }
 
     /**
      * Wrap values that need parentheses before a call or field access.
+     *
+     * @return non-empty-list<string>
      */
-    private function prefix(): string|Layout
+    private function prefix(): array
     {
-        return $this->kind === ExpressionKind::Value ? Layout::line('(', $this, ')') : $this->code;
+        return $this->kind === ExpressionKind::Value
+            ? Layout::wrap('(', $this->lines, ')')
+            : $this->lines;
     }
 
     /**
      * Encode call arguments in order, preserving embedded Lua expressions.
      *
+     * @param non-empty-list<string>  $target
      * @param array<array-key, mixed> $arguments
      */
-    private function invoke(string|Layout $target, array $arguments): self
+    private function invoke(array $target, array $arguments): self
     {
-        $items = array_map(self::value(...), $arguments);
+        $items = array_map(Literal::encode(...), $arguments);
         $args = count($items) === 1 ? reset($items) : Layout::sequence($items);
 
-        return new self(Layout::line($target, '(', $args, ')'), ExpressionKind::Call);
+        $call = Layout::join($target, '(', Layout::wrap('', $args, ')'));
+
+        return new self($call, ExpressionKind::Call);
     }
 }

@@ -57,7 +57,7 @@ final readonly class Block implements Stringable
      */
     public function toLua(): string
     {
-        return $this->statements === [] ? '' : $this->render()."\n";
+        return $this->statements === [] ? '' : implode("\n", $this->render())."\n";
     }
 
     /**
@@ -72,16 +72,20 @@ final readonly class Block implements Stringable
      * Indent each nonempty line by one level for a nested body.
      *
      * @internal
+     *
+     * @return list<string>
      */
-    public function renderIndented(?StatementKind $scope = null): Layout
+    public function renderIndented(?StatementKind $scope = null): array
     {
-        return $this->render($scope)->indent();
+        return Layout::indent($this->render($scope));
     }
 
     /**
      * Pass the enclosing loop context to each statement in source order.
+     *
+     * @return list<string>
      */
-    private function render(?StatementKind $scope = null): Layout
+    private function render(?StatementKind $scope = null): array
     {
         $source = [];
         $previous = null;
@@ -91,10 +95,10 @@ final readonly class Block implements Stringable
                 $source[] = '';
             }
 
-            $source[] = $statement->render($scope);
+            array_push($source, ...$statement->render($scope));
             $previous = $statement;
         }
 
-        return Layout::stack(...$source);
+        return $source;
     }
 }

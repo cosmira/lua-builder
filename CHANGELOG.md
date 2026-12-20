@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 - 2026-12-20
+
+- Simplify the formatter and speed up generation of large rule sets while preserving generated Lua.
+- Add regression coverage for multiline function calls inside grouped conditions.
+- Clarify when to pass PHP values directly and when to use `Lua::var()` in the Boost skill.
+
 ## 1.3.0 - 2026-12-20
 
 - Use `Lua::text($label)` for readable UTF-8. Ordinary PHP strings still preserve arbitrary bytes.

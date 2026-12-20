@@ -16,7 +16,9 @@ $source = Lua::script()->return([
 ])->toLua();
 ```
 
-Use the application’s existing Composer autoloader. Keep runtime inputs as Lua variables. Do not replace them with sample data.
+Use the application’s existing Composer autoloader.
+Pass PHP inputs directly. For example, `Lua::call('matches', $filters)` embeds the PHP array.
+Use `Lua::var('filters')` only if the Lua runtime defines a variable named `filters`.
 
 Pass PHP strings and arrays directly. The builder quotes strings and escapes bytes.
 Use `Lua::text($label)` for readable UTF-8 in generated Lua. Pass binary data and unknown encodings as ordinary PHP strings.

@@ -11,8 +11,10 @@ final class Literal
 {
     /**
      * Encode a value at its current nesting depth, preserving embedded expressions.
+     *
+     * @return non-empty-list<string>
      */
-    public static function encode(mixed $value, int $depth = 0): string|Layout
+    public static function encode(mixed $value, int $depth = 0): array
     {
         if ($depth > 64) {
             throw new InvalidArgumentException('Lua values cannot exceed 64 levels of nesting.');
@@ -26,7 +28,7 @@ final class Literal
             return self::table($value, $depth);
         }
 
-        return self::scalar($value);
+        return [self::scalar($value)];
     }
 
     /**
@@ -91,17 +93,21 @@ final class Literal
      * Use implicit one-based indices for lists and preserve explicit keys otherwise.
      *
      * @param array<array-key, mixed> $value
+     *
+     * @return non-empty-list<string>
      */
-    private static function table(array $value, int $depth): string|Layout
+    private static function table(array $value, int $depth): array
     {
         $list = array_is_list($value);
         $entries = [];
 
         foreach ($value as $key => $item) {
             $encoded = self::encode($item, $depth + 1);
-            $entries[] = $list ? $encoded : Layout::line('['.self::scalar($key).'] = ', $encoded);
+            $entries[] = $list
+                ? $encoded
+                : Layout::wrap('['.self::scalar($key).'] = ', $encoded, '');
         }
 
-        return Layout::line('{', Layout::sequence($entries), '}');
+        return Layout::wrap('{', Layout::sequence($entries), '}');
     }
 }

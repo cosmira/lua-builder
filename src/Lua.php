@@ -11,7 +11,7 @@ final class Lua
      */
     public static function all(Expression ...$conditions): Expression
     {
-        return $conditions === [] ? self::value(true) : self::combine('and', $conditions);
+        return $conditions === [] ? self::value(true) : Expression::combine('and', $conditions);
     }
 
     /**
@@ -19,23 +19,7 @@ final class Lua
      */
     public static function any(Expression ...$conditions): Expression
     {
-        return $conditions === [] ? self::value(false) : self::combine('or', $conditions);
-    }
-
-    /**
-     * Keep a single expression intact and avoid nested pairs for longer lists.
-     *
-     * @param non-empty-array<array-key, Expression> $conditions
-     */
-    private static function combine(string $operator, array $conditions): Expression
-    {
-        $first = array_shift($conditions);
-
-        if ($conditions === []) {
-            return $first;
-        }
-
-        return Expression::raw(Layout::infix($first, $operator, $conditions));
+        return $conditions === [] ? self::value(false) : Expression::combine('or', $conditions);
     }
 
     /**

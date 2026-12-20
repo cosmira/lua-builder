@@ -4,147 +4,127 @@ declare(strict_types=1);
 
 namespace Cosmira\Lua;
 
-use Stringable;
-
 /** @internal */
-final readonly class Layout implements Stringable
+final class Layout
 {
     /**
-     * Only the builder creates lines. A raw fragment stays in one entry, even with newlines.
+     * Surround a fragment without changing its internal lines.
+     *
+     * @param non-empty-list<string> $lines
+     *
+     * @return non-empty-list<string>
+     */
+    public static function wrap(string $before, array $lines, string $after): array
+    {
+        $lines[0] = $before.$lines[0];
+        $lines[array_key_last($lines)] .= $after;
+
+        return $lines;
+    }
+
+    /**
+     * Join the end of one fragment to the start of the next.
+     *
+     * @param non-empty-list<string> $left
+     * @param non-empty-list<string> $right
+     *
+     * @return non-empty-list<string>
+     */
+    public static function join(array $left, string $separator, array $right): array
+    {
+        $left[array_key_last($left)] .= $separator.array_shift($right);
+
+        return [...$left, ...$right];
+    }
+
+    /**
+     * Only indent builder lines. Newlines inside raw Lua stay inside their entry.
      *
      * @param list<string> $lines
-     */
-    public function __construct(private array $lines) {}
-
-    /**
-     * Join fragments on the current line without flattening nested layouts.
-     */
-    public static function line(string|self|Expression ...$parts): string|self
-    {
-        $lines = [''];
-
-        foreach ($parts as $part) {
-            $source = $part instanceof Expression ? $part->layout() : $part;
-            $last = array_key_last($lines);
-
-            if (is_string($source)) {
-                $lines[$last] .= $source;
-
-                continue;
-            }
-
-            $rows = $source->lines;
-            $lines[$last] .= array_shift($rows);
-            array_push($lines, ...$rows);
-        }
-
-        return count($lines) === 1 ? $lines[0] : new self($lines);
-    }
-
-    /**
-     * Place each fragment on a new line.
-     */
-    public static function stack(string|self|Expression ...$parts): self
-    {
-        $lines = [];
-        foreach ($parts as $part) {
-            array_push($lines, ...self::rows($part));
-        }
-
-        return new self($lines);
-    }
-
-    /**
-     * Keep literal strings opaque at every nesting depth.
      *
      * @return list<string>
      */
-    private static function rows(string|self|Expression $part): array
+    public static function indent(array $lines): array
     {
-        $source = $part instanceof Expression ? $part->layout() : $part;
-
-        return $source instanceof self ? $source->lines : [$source];
-    }
-
-    /**
-     * Indent only the lines we own, leaving blank separators empty.
-     */
-    public function indent(): self
-    {
-        return new self(array_map(
-            static fn (string $line): string => $line === '' ? '' : '    '.$line,
-            $this->lines,
-        ));
-    }
-
-    /**
-     * Keep short fragments together unless a child spans several lines.
-     */
-    public static function fits(string $source): bool
-    {
-        return strlen($source) <= 80 && ! str_contains($source, "\n");
+        return array_map(static fn (string $line) => $line === '' ? '' : '    '.$line, $lines);
     }
 
     /**
      * Align operators when a chain spans multiple lines.
      *
-     * @param array<array-key, Expression> $rest
-     */
-    public static function infix(
-        string|self|Expression $first,
-        string $operator,
-        array $rest,
-    ): string|self {
-        $inline = $first.' '.$operator.' '.implode(' '.$operator.' ', $rest);
-
-        if (self::fits($inline)) {
-            return '('.$inline.')';
-        }
-
-        $lines = array_map(fn (Expression $item) => self::line($operator.' ', $item), $rest);
-
-        return self::stack(
-            self::line('(', $first),
-            self::line(self::stack(...$lines)->indent(), ')'),
-        );
-    }
-
-    /**
-     * Wrap only between complete values.
+     * @param non-empty-list<string>                             $first
+     * @param non-empty-array<array-key, non-empty-list<string>> $rest
      *
-     * @param array<array-key, string|self|Expression> $items
+     * @return non-empty-list<string>
      */
-    public static function sequence(array $items): string|self
+    public static function infix(array $first, string $operator, array $rest): array
     {
-        $inline = implode(', ', $items);
+        $inline = self::inline([$first, ...$rest], ' '.$operator.' ');
 
-        if (self::fits($inline)) {
-            return $inline;
+        if ($inline !== null) {
+            return ['('.$inline.')'];
         }
 
-        return self::stack('', self::commaLines($items), '');
+        $lines = [];
+        foreach ($rest as $operand) {
+            $operand[0] = $operator.' '.$operand[0];
+            array_push($lines, ...$operand);
+        }
+
+        return self::wrap('(', [...$first, ...self::indent($lines)], ')');
     }
 
     /**
-     * Preserve the last call's return count by avoiding extra parentheses.
+     * Keep values together when possible, otherwise put each on its own line.
      *
-     * @param array<array-key, string|self|Expression> $items
+     * @param array<array-key, non-empty-list<string>> $items
+     *
+     * @return non-empty-list<string>
      */
-    public static function commaLines(array $items): self
+    public static function sequence(array $items): array
+    {
+        $inline = self::inline($items, ', ');
+
+        return $inline === null ? ['', ...self::commaLines($items), ''] : [$inline];
+    }
+
+    /**
+     * Separate values without adding a trailing comma.
+     *
+     * @param array<array-key, non-empty-list<string>> $items
+     *
+     * @return list<string>
+     */
+    public static function commaLines(array $items): array
     {
         $lines = [];
         foreach ($items as $key => $item) {
-            $lines[] = $key === array_key_last($items) ? $item : self::line($item, ',');
+            if ($key !== array_key_last($items)) {
+                $item[array_key_last($item)] .= ',';
+            }
+            array_push($lines, ...$item);
         }
 
-        return self::stack(...$lines)->indent();
+        return self::indent($lines);
     }
 
     /**
-     * Flatten the layout only when emitting Lua.
+     * A raw fragment may itself contain a newline.
+     *
+     * @param array<array-key, non-empty-list<string>> $items
      */
-    public function __toString(): string
+    public static function inline(array $items, string $separator): ?string
     {
-        return implode("\n", $this->lines);
+        $parts = [];
+        foreach ($items as $item) {
+            if (count($item) > 1 || str_contains($item[0], "\n")) {
+                return null;
+            }
+            $parts[] = $item[0];
+        }
+
+        $source = implode($separator, $parts);
+
+        return strlen($source) <= 80 ? $source : null;
     }
 }

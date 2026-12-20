@@ -218,4 +218,22 @@ final class FormattingTest extends TestCase
 
         self::assertSame("do\n    $raw\nend\n", $script->toLua());
     }
+
+    public function testCallingAMultilineFunctionKeepsItsBodyAndFollowingConditions(): void
+    {
+        $ready = Lua::function([], fn (Script $lua) => $lua->return(true))->call();
+        $checks = ['ready' => $ready, 'active' => Lua::var('active')];
+
+        $script = Lua::script()->if(Lua::all(...$checks), fn (Script $lua) => $lua->call('run'));
+
+        self::assertSame(<<<'LUA'
+            if ((function ()
+                return true;
+            end)()
+                and active) then
+                run();
+            end
+
+            LUA, $script->toLua());
+    }
 }

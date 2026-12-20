@@ -33,7 +33,17 @@ final class ScriptTest extends TestCase
             ->call(Lua::var('callbacks')->index(1), 'hello')
             ->method(Lua::var('client'), 'send', 'payload')
             ->return(Lua::var('x'), true);
-        self::assertSame("local x = nil;\nx = 2;\nt[\"end\"] = 3;\ncallbacks[1](\"hello\");\nclient:send(\"payload\");\nreturn x, true;\n", (string) $script);
+
+        self::assertSame(<<<'LUA'
+            local x = nil;
+            x = 2;
+            t["end"] = 3;
+            callbacks[1]("hello");
+            client:send("payload");
+
+            return x, true;
+
+            LUA, (string) $script);
     }
 
     public function testIfBuildsBothBranchesWithoutRequiringCallbackReturn(): void
@@ -61,7 +71,40 @@ final class ScriptTest extends TestCase
             ->comment("hello\nworld")
             ->raw('trusted()');
 
-        self::assertSame("while ready do\n    break;\nend\nrepeat\n    tick();\nuntil done;\nfor i = 3, 1, -1 do\n    print(i);\nend\nfor k, v in pairs(items) do\n    print(k, v);\nend\nfunction module.run(x)\n    return x;\nend\nlocal function run()\n    return;\nend\ndo\n    local x = 1;\nend\n-- hello\n-- world\ntrusted()\n", (string) $script);
+        self::assertSame(<<<'LUA'
+            while ready do
+                break;
+            end
+
+            repeat
+                tick();
+            until done;
+
+            for i = 3, 1, -1 do
+                print(i);
+            end
+
+            for k, v in pairs(items) do
+                print(k, v);
+            end
+
+            function module.run(x)
+                return x;
+            end
+
+            local function run()
+                return;
+            end
+
+            do
+                local x = 1;
+            end
+
+            -- hello
+            -- world
+            trusted()
+
+            LUA, (string) $script);
         self::assertSame("for i = 1, 2, 1 do\nend\n", (string) Lua::script()->for('i', new Range(1, 2), fn () => null));
     }
 

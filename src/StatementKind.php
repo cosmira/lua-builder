@@ -8,6 +8,7 @@ namespace Cosmira\Lua;
 enum StatementKind
 {
     case Simple;
+    case Comment;
     case Return;
     case Break;
     case Loop;

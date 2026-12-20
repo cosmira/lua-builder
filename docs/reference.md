@@ -16,6 +16,11 @@ Lua::var('items')->length();             // (# items)
 Lua::var('ready')->not();                // (not ready)
 ```
 
+Use `Lua::all(...$checks)` for a list of expressions joined by `and` and
+`Lua::any(...$checks)` for `or`. Lua evaluates operands from left to right
+and stops as soon as the result is known. A single expression is unchanged.
+An empty list yields `true` for `all` and `false` for `any`.
+
 Expressions are immutable. Every operation returns a new expression, and grouping
 preserves the order you wrote, including subtraction and exponentiation.
 
@@ -81,8 +86,10 @@ local function grade(score)
     if (score >= 80) then
         return "passed";
     end
+
     return "try again";
 end
+
 print(grade(90));
 ```
 
@@ -136,6 +143,10 @@ an already assembled parent. Rendering is repeatable and does not consume the
 script. Use `->toLua()` or cast to string.
 
 Output uses four spaces, LF line endings, and a final newline for nonempty scripts.
+Blank lines separate blocks and final returns. Comments stay with the next statement.
+Table entries, argument lists, multiple return values and binary expressions wrap
+when their contents exceed 80 bytes or include line breaks. This is a soft limit.
+Indentation, surrounding syntax and individual literals can make a line longer.
 Semicolons separate simple statements, preventing a parenthesized call on the next
 line from accidentally continuing the previous expression.
 

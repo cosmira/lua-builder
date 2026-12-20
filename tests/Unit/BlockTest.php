@@ -19,7 +19,7 @@ final class BlockTest extends TestCase
         $block = $empty->append(S::local('x'));
         self::assertSame('', $empty->toLua());
         self::assertSame("local x = nil;\n", $block->toLua());
-        self::assertSame("local x = nil;\nreturn 1, false;\n", (string) $block->append(S::return(1, false)));
+        self::assertSame("local x = nil;\n\nreturn 1, false;\n", (string) $block->append(S::return(1, false)));
         self::assertSame("return;\n", (string) new Block(S::return()));
         self::assertSame("-- one\n-- two\n-- three\n-- four\n-- \n", (string) new Block(S::comment("one\r\ntwo\rthree\nfour\n")));
         self::assertSame("-- \n", (string) new Block(S::comment('')));
@@ -38,7 +38,21 @@ final class BlockTest extends TestCase
             )),
             S::return(Lua::var('x')),
         );
-        self::assertSame("local x = 0;\nwhile (x < 3) do\n    if (x == 2) then\n        break;\n    else\n        x = (x + 1);\n    end\nend\nreturn x;\n", $block->toLua());
+
+        self::assertSame(<<<'LUA'
+            local x = 0;
+
+            while (x < 3) do
+                if (x == 2) then
+                    break;
+                else
+                    x = (x + 1);
+                end
+            end
+
+            return x;
+
+            LUA, $block->toLua());
         self::assertSame($block->toLua(), $block->toLua());
     }
 
@@ -52,7 +66,7 @@ final class BlockTest extends TestCase
         self::assertSame("function module.f(x)\n    return x;\nend\n", (string) new Block(S::function('module.f', ['x'], new Block(S::return(Lua::var('x'))))));
         self::assertSame("local function f()\nend\n", (string) new Block(S::localFunction('f', [], new Block)));
         self::assertSame("local function f(x, y)\n    return x, y;\nend\n", (string) new Block(S::localFunction('f', ['x', 'y'], new Block(S::return(Lua::var('x'), Lua::var('y'))))));
-        self::assertSame("do\n    return;\nend\nprint();\n", (string) new Block(S::scope(new Block(S::return())), Lua::call('print')->statement()));
+        self::assertSame("do\n    return;\nend\n\nprint();\n", (string) new Block(S::scope(new Block(S::return())), Lua::call('print')->statement()));
         self::assertSame("while true do\n    do\n        break;\n    end\nend\n", (string) new Block(S::while(Lua::value(true), new Block(S::scope(new Block(S::break()))))));
         self::assertSame("while true do\n    if false then\n    else\n        break;\n    end\nend\n", (string) new Block(S::while(Lua::value(true), new Block(S::if(Lua::value(false), new Block, new Block(S::break()))))));
     }

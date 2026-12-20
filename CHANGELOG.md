@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 - 2026-12-20
+
+- Combine conditions with `Lua::all(...$checks)` and `Lua::any(...$checks)`. Lua evaluates them in order and short-circuits. Empty lists yield `true` and `false`, respectively.
+- Wrap long expressions, calls, tables and return values. Separate logical sections with blank lines.
+- Update the rules example and Boost skill with guidance on condition lists and PHP callbacks.
+- Review snapshots that compare generated Lua as text. Whitespace and line breaks may change.
+
 ## 1.1.0 - 2026-12-20
 
 - Add Laravel Boost guidelines and a standalone agent skill for generating Lua from PHP.

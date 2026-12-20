@@ -54,12 +54,12 @@ foreach ($rules as $rule) {
     }
 
     $script->set($handlers->index($rule['id']), Lua::function(['engine'], function (Script $lua) use ($rule): void {
-        $matches = Lua::value(true);
+        $checks = [];
         foreach ($rule['filters'] as $filter) {
-            $matches = $matches->and(Lua::call('engine.matches', $filter));
+            $checks[] = Lua::call('engine.matches', $filter);
         }
 
-        $lua->if($matches->not(), fn (Script $lua) => $lua->return(false));
+        $lua->if(Lua::all(...$checks)->not(), fn (Script $lua) => $lua->return(false));
 
         foreach ($rule['actions'] as $action) {
             $lua->call('engine.'.$action['name'], ...$action['arguments']);
@@ -76,15 +76,15 @@ $script->function('process_rules', ['context', 'engine'], function (Script $lua)
             continue;
         }
 
-        $active = Lua::value(true);
+        $bounds = [];
         if ($rule['from'] !== null) {
-            $active = $active->and($date->greaterThanOrEqual($rule['from']));
+            $bounds[] = $date->greaterThanOrEqual($rule['from']);
         }
         if ($rule['until'] !== null) {
-            $active = $active->and($date->lessThanOrEqual($rule['until']));
+            $bounds[] = $date->lessThanOrEqual($rule['until']);
         }
 
-        $lua->if($active, fn (Script $lua) => $lua->call($handlers->index($rule['id']), Lua::var('engine')));
+        $lua->if(Lua::all(...$bounds), fn (Script $lua) => $lua->call($handlers->index($rule['id']), Lua::var('engine')));
     }
 });
 

@@ -181,7 +181,8 @@ final class ExpressionTest extends TestCase
         for ($i = 0; $i < 64; $i++) {
             $value = [$value];
         }
-        self::assertSame(str_repeat('{', 64).'"leaf"'.str_repeat('}', 64), (string) Lua::value($value));
+        $source = str_replace(["\n", ' '], '', Lua::value($value)->toLua());
+        self::assertSame(str_repeat('{', 64).'"leaf"'.str_repeat('}', 64), $source);
         $this->expectException(InvalidArgumentException::class);
         Lua::value([$value]);
     }

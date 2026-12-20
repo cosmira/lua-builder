@@ -60,6 +60,10 @@ $source = Lua::script()
     ->toLua();
 ```
 
+Use `fn (Script $lua) => $lua->return('pass')` for one statement.
+Omit `: void` on arrow functions. PHP implicitly returns the expression.
+For several statements, use `function (Script $lua): void { ... }`.
+
 PHP runs each callback once to build a block. Add statements to the supplied Script.
 Use an expression for a runtime condition. Pass a third callback to `->if()` for an else block.
 End a block after `->return()` or `->break()`. Use break only inside a loop.
@@ -88,6 +92,7 @@ $source = Lua::script()
 ```
 
 - Preserve the host's function names, argument order and types. Pass `null` for a required nil argument.
+- For a list of expressions, use `Lua::all(...$checks)` (empty passes) or `Lua::any(...$checks)` (empty fails). Keep checks in execution order.
 - Use `->and()`, `->or()` and `->not()` for Lua conditions. PHP operators evaluate during generation.
 - Keep opaque IDs as strings. Use `->index($id)` for a handler key and `Lua::function(['event'], $body)` for its value.
 - For optional bounds and ordered actions, see `vendor/cosmira/lua-builder/examples/rules.php`.

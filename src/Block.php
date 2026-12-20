@@ -50,7 +50,7 @@ final readonly class Block implements Stringable
      */
     public function toLua(): string
     {
-        return $this->render(false);
+        return $this->render();
     }
 
     /**
@@ -66,19 +66,28 @@ final readonly class Block implements Stringable
      *
      * @internal
      */
-    public function renderIndented(bool $insideLoop): string
+    public function renderIndented(?StatementKind $scope = null): string
     {
-        return (string) preg_replace('/^(.+)/m', '    $1', $this->render($insideLoop));
+        return Layout::indent($this->render($scope));
     }
 
     /**
      * Pass the enclosing loop context to each statement in source order.
      */
-    private function render(bool $insideLoop): string
+    private function render(?StatementKind $scope = null): string
     {
-        return implode('', array_map(
-            static fn (Statement $statement): string => $statement->render($insideLoop),
-            $this->statements,
-        ));
+        $source = '';
+        $previous = null;
+
+        foreach ($this->statements as $statement) {
+            if ($previous !== null && $statement->startsSectionAfter($previous)) {
+                $source .= "\n";
+            }
+
+            $source .= $statement->render($scope);
+            $previous = $statement;
+        }
+
+        return $source;
     }
 }

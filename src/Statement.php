@@ -56,9 +56,17 @@ final readonly class Statement
      */
     public static function return(mixed ...$values): self
     {
-        $code = implode(', ', array_map(Expression::value(...), $values));
+        if ($values === []) {
+            return new self('return;', kind: StatementKind::Return);
+        }
 
-        $source = $values === [] ? 'return;' : 'return '.$code.';';
+        $expressions = array_map(Expression::value(...), $values);
+        $inline = implode(', ', $expressions);
+        $source = 'return '.$inline.';';
+
+        if (count($values) > 1 && ! Layout::fits($inline)) {
+            $source = "return\n".Layout::indent(implode(",\n", $expressions)).';';
+        }
 
         return new self($source, kind: StatementKind::Return);
     }
@@ -78,7 +86,7 @@ final readonly class Statement
     {
         $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $text));
 
-        return new self('-- '.implode("\n-- ", $lines));
+        return new self('-- '.implode("\n-- ", $lines), kind: StatementKind::Comment);
     }
 
     /**
@@ -176,6 +184,29 @@ final readonly class Statement
     }
 
     /**
+     * Keep comments with the section they introduce and group adjacent simple statements.
+     */
+    public function startsSectionAfter(self $previous): bool
+    {
+        if ($previous->kind === StatementKind::Comment) {
+            return false;
+        }
+
+        return $this->kind === StatementKind::Comment
+            || $this->kind === StatementKind::Return
+            || $this->isMultiline()
+            || $previous->isMultiline();
+    }
+
+    /**
+     * Include assignments of anonymous functions and expanded tables as well as blocks.
+     */
+    private function isMultiline(): bool
+    {
+        return $this->body !== null || str_contains($this->head, "\n");
+    }
+
+    /**
      * Identify statements that Lua requires to appear last in their block.
      *
      * @internal
@@ -190,9 +221,9 @@ final readonly class Statement
      *
      * @internal
      */
-    public function render(bool $insideLoop): string
+    public function render(?StatementKind $scope): string
     {
-        if ($this->kind === StatementKind::Break && ! $insideLoop) {
+        if ($this->kind === StatementKind::Break && $scope !== StatementKind::Loop) {
             throw new InvalidArgumentException('break must be inside a loop in the same function.');
         }
 
@@ -200,16 +231,15 @@ final readonly class Statement
             return $this->head."\n";
         }
 
-        $bodyInsideLoop = match ($this->kind) {
-            StatementKind::Loop     => true,
-            StatementKind::Function => false,
-            default                 => $insideLoop,
+        $bodyScope = match ($this->kind) {
+            StatementKind::Loop, StatementKind::Function => $this->kind,
+            default                                      => $scope,
         };
 
-        $code = $this->head."\n".$this->body->renderIndented($bodyInsideLoop);
+        $code = $this->head."\n".$this->body->renderIndented($bodyScope);
 
         if ($this->otherwise !== null) {
-            $code .= "else\n".$this->otherwise->renderIndented($insideLoop);
+            $code .= "else\n".$this->otherwise->renderIndented($scope);
         }
 
         return $code.$this->tail."\n";

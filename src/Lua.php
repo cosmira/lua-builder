@@ -7,6 +7,38 @@ namespace Cosmira\Lua;
 final class Lua
 {
     /**
+     * Require every condition in order. An empty list passes.
+     */
+    public static function all(Expression ...$conditions): Expression
+    {
+        return $conditions === [] ? self::value(true) : self::combine('and', $conditions);
+    }
+
+    /**
+     * Accept the first truthy condition. An empty list fails.
+     */
+    public static function any(Expression ...$conditions): Expression
+    {
+        return $conditions === [] ? self::value(false) : self::combine('or', $conditions);
+    }
+
+    /**
+     * Keep a single expression intact and avoid nested pairs for longer lists.
+     *
+     * @param non-empty-array<array-key, Expression> $conditions
+     */
+    private static function combine(string $operator, array $conditions): Expression
+    {
+        $first = array_shift($conditions);
+
+        if ($conditions === []) {
+            return $first;
+        }
+
+        return Expression::raw(Layout::infix((string) $first, $operator, $conditions));
+    }
+
+    /**
      * Start a chain from PHP data or reuse an existing Lua expression.
      */
     public static function value(mixed $value): Expression

@@ -62,7 +62,7 @@ final readonly class Expression implements Stringable
     {
         $names = Identifier::parameters($parameters);
 
-        return new self('function ('.$names.")\n".$body->renderIndented(false).'end');
+        return new self('function ('.$names.")\n".$body->renderIndented().'end');
     }
 
     /**
@@ -121,7 +121,7 @@ final readonly class Expression implements Stringable
 
         $left = str_starts_with($this->code, '-') ? '('.$this->code.')' : $this->code;
 
-        return new self('('.$left.' '.$operator.' '.self::value($right).')');
+        return new self(Layout::infix($left, $operator, [self::value($right)]));
     }
 
     /**
@@ -341,6 +341,10 @@ final readonly class Expression implements Stringable
      */
     private static function arguments(array $arguments): string
     {
-        return implode(', ', array_map(self::value(...), $arguments));
+        if (count($arguments) === 1) {
+            return (string) self::value(reset($arguments));
+        }
+
+        return Layout::sequence(array_map(self::value(...), $arguments));
     }
 }

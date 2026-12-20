@@ -26,6 +26,18 @@ final class ExecutionTest extends TestCase
         return $process->getOutput();
     }
 
+    public function testWrappedReturnExpandsTheLastCall(): void
+    {
+        $message = str_repeat('text, ', 16);
+
+        $script = Lua::script()
+            ->localFunction('pair', [], fn (Script $lua) => $lua->return('one', 'two'))
+            ->localFunction('values', [], fn (Script $lua) => $lua->return($message, Lua::call('pair')))
+            ->call('io.write', Lua::call('values'));
+
+        self::assertSame($message.'onetwo', $this->execute($script));
+    }
+
     public function testEveryByteRoundTripsIncludingInjectionLikeText(): void
     {
         $bytes = implode('', array_map(chr(...), range(0, 255)))."\"; error('injected'); --\nПривет 🌙";
@@ -141,5 +153,16 @@ final class ExecutionTest extends TestCase
             Lua::call('string.format', '%.2f', Lua::value(2)->power(-2)),
         );
         self::assertSame("4.00\t6.25\t0.25\n", $this->execute($script));
+    }
+
+    public function testConditionListsStopAtTheDecidingOperand(): void
+    {
+        $fail = Lua::call('error', 'unexpected evaluation');
+        $script = Lua::script()->call('print',
+            Lua::all(Lua::value(true), Lua::value(false), $fail),
+            Lua::any(Lua::value(null), Lua::value('matched'), $fail),
+        );
+
+        self::assertSame("false\tmatched\n", $this->execute($script));
     }
 }

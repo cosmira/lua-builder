@@ -21,7 +21,11 @@ echo Lua::script()->return([
 ```
 
 ```lua
-return {["name"] = "Moonlight", ["enabled"] = true, ["servers"] = {"127.0.0.1", "192.168.1.1"}};
+return {
+    ["name"] = "Moonlight",
+    ["enabled"] = true,
+    ["servers"] = {"127.0.0.1", "192.168.1.1"}
+};
 ```
 
 Requires **PHP 8.2+**. No framework or runtime dependencies. Generated syntax
@@ -94,8 +98,10 @@ local function grade(score)
     if (score >= 80) then
         return "passed";
     end
+
     return "try again";
 end
+
 print(grade(90));
 ```
 
@@ -117,6 +123,7 @@ echo Lua::script()
 
 ```lua
 local services = {"api", "worker"};
+
 for index, service in ipairs(services) do
     print(index, service);
 end

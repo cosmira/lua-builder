@@ -90,6 +90,6 @@ final class Literal
             $entries[] = $list ? $encoded : '['.self::encode($key).'] = '.$encoded;
         }
 
-        return '{'.implode(', ', $entries).'}';
+        return '{'.Layout::sequence($entries).'}';
     }
 }

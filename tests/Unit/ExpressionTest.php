@@ -207,4 +207,26 @@ final class ExpressionTest extends TestCase
             ini_set('serialize_precision', $previous);
         }
     }
+
+    public function testTextKeepsUnicodeReadableAndEscapesLuaDelimitersAndControls(): void
+    {
+        $text = "開発 📄 \"Я\"\\\n\0".'9'."\x7f";
+
+        self::assertSame('"開発 📄 \"Я\"\\\\\010\0009\127"', (string) Lua::text($text));
+    }
+
+    public function testTextRejectsMalformedUtf8(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/^Cannot encode Lua string: .*UTF-8/i');
+
+        Lua::text("\xC0\xAF");
+    }
+
+    public function testLongStringKeysDoNotTurnIndexingIntoACall(): void
+    {
+        $key = Expression::raw('[=[label]=]');
+
+        self::assertSame('items[ [=[label]=] ]', (string) Lua::var('items')->index($key));
+    }
 }

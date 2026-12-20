@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Cosmira\Lua;
 
-use InvalidArgumentException;
 use Stringable;
 
 /** @internal */
@@ -22,19 +21,27 @@ final readonly class Block implements Stringable
      */
     public function __construct(Statement ...$statements)
     {
-        $terminated = false;
+        $previous = null;
 
         foreach ($statements as $statement) {
-            if ($terminated) {
-                throw new InvalidArgumentException(
-                    'return and break must be the final statement in a block.',
-                );
-            }
-
-            $terminated = $statement->terminatesBlock();
+            $previous?->assertCanContinue();
+            $previous = $statement;
         }
 
         $this->statements = array_values($statements);
+    }
+
+    /**
+     * Run a callback once on a fresh script and freeze its statements.
+     *
+     * @param callable(Script): mixed $callback
+     */
+    public static function capture(callable $callback): self
+    {
+        $script = new Script;
+        $callback($script);
+
+        return $script->toBlock();
     }
 
     /**
@@ -50,7 +57,7 @@ final readonly class Block implements Stringable
      */
     public function toLua(): string
     {
-        return $this->render();
+        return $this->statements === [] ? '' : $this->render()."\n";
     }
 
     /**
@@ -66,28 +73,28 @@ final readonly class Block implements Stringable
      *
      * @internal
      */
-    public function renderIndented(?StatementKind $scope = null): string
+    public function renderIndented(?StatementKind $scope = null): Layout
     {
-        return Layout::indent($this->render($scope));
+        return $this->render($scope)->indent();
     }
 
     /**
      * Pass the enclosing loop context to each statement in source order.
      */
-    private function render(?StatementKind $scope = null): string
+    private function render(?StatementKind $scope = null): Layout
     {
-        $source = '';
+        $source = [];
         $previous = null;
 
         foreach ($this->statements as $statement) {
             if ($previous !== null && $statement->startsSectionAfter($previous)) {
-                $source .= "\n";
+                $source[] = '';
             }
 
-            $source .= $statement->render($scope);
+            $source[] = $statement->render($scope);
             $previous = $statement;
         }
 
-        return $source;
+        return Layout::stack(...$source);
     }
 }

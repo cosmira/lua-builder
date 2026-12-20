@@ -12,14 +12,14 @@ final class Literal
     /**
      * Encode a value at its current nesting depth, preserving embedded expressions.
      */
-    public static function encode(mixed $value, int $depth = 0): string
+    public static function encode(mixed $value, int $depth = 0): string|Layout
     {
         if ($depth > 64) {
             throw new InvalidArgumentException('Lua values cannot exceed 64 levels of nesting.');
         }
 
         if ($value instanceof Expression) {
-            return $value->toLua();
+            return $value->layout();
         }
 
         if (is_array($value)) {
@@ -39,7 +39,7 @@ final class Literal
             is_bool($value)              => $value ? 'true' : 'false',
             is_int($value)               => (string) $value,
             is_float($value)             => self::number($value),
-            is_string($value)            => self::quote($value),
+            is_string($value)            => self::quote($value, '/[\x00-\x1f\x7f-\xff]/'),
             default                      => throw new InvalidArgumentException(
                 'Unsupported Lua value: '.get_debug_type($value),
             ),
@@ -61,16 +61,28 @@ final class Literal
     }
 
     /**
+     * Keep UTF-8 readable and reject malformed sequences before emitting source.
+     */
+    public static function text(string $value): string
+    {
+        return self::quote($value, '/[\x00-\x1f\x7f]/u');
+    }
+
+    /**
      * Escape arbitrary bytes with fixed-width digits so adjacent numbers stay separate.
      */
-    private static function quote(string $value): string
+    private static function quote(string $value, string $pattern): string
     {
         $escaped = str_replace(['\\', '"'], ['\\\\', '\\"'], $value);
         $escaped = preg_replace_callback(
-            '/[\x00-\x1f\x7f-\xff]/',
+            $pattern,
             static fn (array $match): string => sprintf('\\%03d', ord($match[0])),
             $escaped,
         );
+
+        if ($escaped === null) {
+            throw new InvalidArgumentException('Cannot encode Lua string: '.preg_last_error_msg());
+        }
 
         return '"'.$escaped.'"';
     }
@@ -80,16 +92,16 @@ final class Literal
      *
      * @param array<array-key, mixed> $value
      */
-    private static function table(array $value, int $depth): string
+    private static function table(array $value, int $depth): string|Layout
     {
         $list = array_is_list($value);
         $entries = [];
 
         foreach ($value as $key => $item) {
             $encoded = self::encode($item, $depth + 1);
-            $entries[] = $list ? $encoded : '['.self::encode($key).'] = '.$encoded;
+            $entries[] = $list ? $encoded : Layout::line('['.self::scalar($key).'] = ', $encoded);
         }
 
-        return '{'.Layout::sequence($entries).'}';
+        return Layout::line('{', Layout::sequence($entries), '}');
     }
 }

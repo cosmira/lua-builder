@@ -16,7 +16,7 @@ final readonly class Statement
         /**
          * Opening line or complete source for a simple statement.
          */
-        private string $head,
+        private string|Layout $head,
         /**
          * Nested statements rendered one indentation level deeper.
          */
@@ -24,7 +24,7 @@ final readonly class Statement
         /**
          * Closing keyword or the condition of a repeat loop.
          */
-        private string $tail = 'end',
+        private string|Layout $tail = 'end',
         /**
          * Optional branch taken when the condition is false or nil.
          */
@@ -38,7 +38,7 @@ final readonly class Statement
     /**
      * Insert trusted Lua statements whose syntax and control flow the caller owns.
      */
-    public static function raw(string $code): self
+    public static function raw(string|Layout $code): self
     {
         return new self($code);
     }
@@ -48,7 +48,9 @@ final readonly class Statement
      */
     public static function local(string $name, mixed $value = null): self
     {
-        return new self('local '.Identifier::validate($name).' = '.Expression::value($value).';');
+        $local = 'local '.Identifier::validate($name).' = ';
+
+        return new self(Layout::line($local, Expression::value($value), ';'));
     }
 
     /**
@@ -61,12 +63,16 @@ final readonly class Statement
         }
 
         $expressions = array_map(Expression::value(...), $values);
-        $inline = implode(', ', $expressions);
-        $source = 'return '.$inline.';';
+        if (count($expressions) === 1) {
+            $source = Layout::line('return ', reset($expressions), ';');
 
-        if (count($values) > 1 && ! Layout::fits($inline)) {
-            $source = "return\n".Layout::indent(implode(",\n", $expressions)).';';
+            return new self($source, kind: StatementKind::Return);
         }
+
+        $inline = implode(', ', $expressions);
+        $source = Layout::fits($inline)
+            ? 'return '.$inline.';'
+            : Layout::stack('return', Layout::line(Layout::commaLines($expressions), ';'));
 
         return new self($source, kind: StatementKind::Return);
     }
@@ -86,7 +92,9 @@ final readonly class Statement
     {
         $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $text));
 
-        return new self('-- '.implode("\n-- ", $lines), kind: StatementKind::Comment);
+        $comments = array_map(fn (string $line) => '-- '.$line, $lines);
+
+        return new self(new Layout($comments), kind: StatementKind::Comment);
     }
 
     /**
@@ -94,7 +102,7 @@ final readonly class Statement
      */
     public static function if(Expression $condition, Block $then, ?Block $otherwise = null): self
     {
-        return new self('if '.$condition.' then', $then, otherwise: $otherwise);
+        return new self(Layout::line('if ', $condition, ' then'), $then, otherwise: $otherwise);
     }
 
     /**
@@ -102,7 +110,7 @@ final readonly class Statement
      */
     public static function while(Expression $condition, Block $body): self
     {
-        return self::loop('while '.$condition, $body);
+        return self::loop(Layout::line('while ', $condition), $body);
     }
 
     /**
@@ -110,7 +118,9 @@ final readonly class Statement
      */
     public static function repeat(Block $body, Expression $until): self
     {
-        return new self('repeat', $body, 'until '.$until.';', kind: StatementKind::Loop);
+        $tail = Layout::line('until ', $until, ';');
+
+        return new self('repeat', $body, $tail, kind: StatementKind::Loop);
     }
 
     /**
@@ -124,9 +134,14 @@ final readonly class Statement
         mixed $step = 1,
     ): self {
         $variable = Identifier::validate($name);
-        $bounds = implode(', ', array_map(Expression::value(...), [$from, $to, $step]));
+        $header = Layout::line(
+            'for '.$variable.' = ',
+            Expression::value($from), ', ',
+            Expression::value($to), ', ',
+            Expression::value($step),
+        );
 
-        return self::loop('for '.$variable.' = '.$bounds, $body);
+        return self::loop($header, $body);
     }
 
     /**
@@ -140,15 +155,17 @@ final readonly class Statement
             throw new InvalidArgumentException('A generic for loop needs at least one variable.');
         }
 
-        return self::loop('for '.Identifier::parameters($names).' in '.$iterator, $body);
+        $variables = Identifier::parameters($names);
+
+        return self::loop(Layout::line('for '.$variables.' in ', $iterator), $body);
     }
 
     /**
      * Open a do block that permits break in its body.
      */
-    private static function loop(string $header, Block $body): self
+    private static function loop(string|Layout $header, Block $body): self
     {
-        return new self($header.' do', $body, kind: StatementKind::Loop);
+        return new self(Layout::line($header, ' do'), $body, kind: StatementKind::Loop);
     }
 
     /**
@@ -203,17 +220,19 @@ final readonly class Statement
      */
     private function isMultiline(): bool
     {
-        return $this->body !== null || str_contains($this->head, "\n");
+        return $this->body !== null || str_contains((string) $this->head, "\n");
     }
 
     /**
-     * Identify statements that Lua requires to appear last in their block.
-     *
-     * @internal
+     * Reject unreachable statements before they enter the block.
      */
-    public function terminatesBlock(): bool
+    public function assertCanContinue(): void
     {
-        return in_array($this->kind, [StatementKind::Return, StatementKind::Break], true);
+        if (in_array($this->kind, [StatementKind::Return, StatementKind::Break], true)) {
+            throw new InvalidArgumentException(
+                'return and break must be the final statement in a block.',
+            );
+        }
     }
 
     /**
@@ -221,14 +240,14 @@ final readonly class Statement
      *
      * @internal
      */
-    public function render(?StatementKind $scope): string
+    public function render(?StatementKind $scope): string|Layout
     {
         if ($this->kind === StatementKind::Break && $scope !== StatementKind::Loop) {
             throw new InvalidArgumentException('break must be inside a loop in the same function.');
         }
 
         if ($this->body === null) {
-            return $this->head."\n";
+            return $this->head;
         }
 
         $bodyScope = match ($this->kind) {
@@ -236,12 +255,15 @@ final readonly class Statement
             default                                      => $scope,
         };
 
-        $code = $this->head."\n".$this->body->renderIndented($bodyScope);
+        $parts = [$this->head, $this->body->renderIndented($bodyScope)];
 
         if ($this->otherwise !== null) {
-            $code .= "else\n".$this->otherwise->renderIndented($scope);
+            $parts[] = 'else';
+            $parts[] = $this->otherwise->renderIndented($scope);
         }
 
-        return $code.$this->tail."\n";
+        $parts[] = $this->tail;
+
+        return Layout::stack(...$parts);
     }
 }

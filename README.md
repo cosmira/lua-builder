@@ -134,6 +134,16 @@ create independent variants. Literal strings preserve arbitrary bytes, including
 quotes, UTF-8 emoji, Windows-1251, Japanese encodings, and NUL. No encoding
 conversion or Unicode normalization is performed. Names and operators are validated.
 
+For readable UTF-8 in the generated file, use `Lua::text()` on known text fields.
+
+```php
+echo Lua::script()->call('tag', Lua::text('Отчёты 📄'));
+```
+
+```lua
+tag("Отчёты 📄");
+```
+
 Lua's data model applies: lists start at 1, `nil` removes table entries, and numeric
 precision depends on the Lua runtime. Raw source is an explicit escape hatch for
 trusted code only. See the [API reference](docs/reference.md) for all operations,

@@ -40,6 +40,7 @@ $rules = [
     ],
 ];
 
+$rules = array_filter($rules, fn (array $rule) => $rule['enabled']);
 $handlers = Lua::var('handlers');
 $script = Lua::script()
     ->local('handlers', [])
@@ -49,33 +50,32 @@ $script = Lua::script()
     ]));
 
 foreach ($rules as $rule) {
-    if (! $rule['enabled']) {
-        continue;
-    }
-
-    $script->set($handlers->index($rule['id']), Lua::function(['engine'], function (Script $lua) use ($rule): void {
+    $handler = Lua::function(['engine'], function (Script $lua) use ($rule): void {
         $checks = [];
         foreach ($rule['filters'] as $filter) {
+            $filter['values'] = array_map(Lua::text(...), $filter['values']);
             $checks[] = Lua::call('engine.matches', $filter);
         }
 
-        $lua->if(Lua::all(...$checks)->not(), fn (Script $lua) => $lua->return(false));
+        if ($checks) {
+            $lua->if(Lua::all(...$checks)->not(), fn (Script $lua) => $lua->return(false));
+        }
 
         foreach ($rule['actions'] as $action) {
-            $lua->call('engine.'.$action['name'], ...$action['arguments']);
+            $lua->call('engine.'.$action['name'], ...array_map(Lua::text(...), $action['arguments']));
         }
 
         $lua->return(true);
-    }));
+    });
+
+    $script->set($handlers->index(Lua::text($rule['id'])), $handler);
 }
 
 $script->function('process_rules', ['context', 'engine'], function (Script $lua) use ($rules, $handlers): void {
     $date = Lua::var('context.date');
-    foreach ($rules as $rule) {
-        if (! $rule['enabled']) {
-            continue;
-        }
+    $engine = Lua::var('engine');
 
+    foreach ($rules as $rule) {
         $bounds = [];
         if ($rule['from'] !== null) {
             $bounds[] = $date->greaterThanOrEqual($rule['from']);
@@ -84,7 +84,13 @@ $script->function('process_rules', ['context', 'engine'], function (Script $lua)
             $bounds[] = $date->lessThanOrEqual($rule['until']);
         }
 
-        $lua->if(Lua::all(...$bounds), fn (Script $lua) => $lua->call($handlers->index($rule['id']), Lua::var('engine')));
+        $handler = $handlers->index(Lua::text($rule['id']));
+
+        if ($bounds) {
+            $lua->if(Lua::all(...$bounds), fn (Script $lua) => $lua->call($handler, $engine));
+        } else {
+            $lua->call($handler, $engine);
+        }
     }
 });
 

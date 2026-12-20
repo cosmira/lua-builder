@@ -161,13 +161,25 @@ line from accidentally continuing the previous expression.
 | Expressions | Source expressions |
 
 Empty arrays become `{}`. Quotes, backslashes, and table keys are escaped.
-Control and non-ASCII bytes use three-digit decimal escapes, preserving UTF-8,
+By default, control and non-ASCII bytes use three-digit decimal escapes, preserving UTF-8,
 NUL bytes, and arbitrary binary input. Strings are byte sequences: the builder does
 not detect encodings, transcode, validate UTF-8, or normalize Unicode. Windows-1251,
 Shift-JIS, UTF-16, and malformed UTF-8 are preserved exactly, including BOMs. Convert
 text to the encoding your consumer expects before passing it to the builder.
 The same rules apply to table keys: visually identical strings with different byte
 sequences remain distinct. Lua string length counts bytes, not characters or emoji.
+
+Use `Lua::text($label)` for known UTF-8 when people read the generated file.
+It keeps non-ASCII characters visible, escapes quotes, backslashes, ASCII control
+characters and DEL, and throws `InvalidArgumentException` for malformed UTF-8.
+Pass ordinary PHP strings for binary data or unknown encodings.
+
+```php
+$script = Lua::script()->return([
+    'label' => Lua::text('Отчёты 📄'),
+    'tags' => array_map(Lua::text(...), ['開発', 'Сводка']),
+]);
+```
 
 Floats use 17 significant digits independent of PHP precision settings and locale;
 output may be longer than the PHP input.
@@ -188,7 +200,9 @@ Generated syntax targets the common **Lua 5.1–5.4** subset, including **LuaJIT
 The package generates source; it does not parse, execute, or sandbox Lua.
 
 For existing code or newer language features, `->raw($source)` inserts trusted
-statements. `Expression::raw($source)` inserts a trusted expression. These escape
+statements. `Expression::raw($source)` inserts a trusted expression. The builder
+indents the start of the fragment and preserves all internal line breaks and spaces.
+Use separate `raw()` calls for statements that need individual indentation. These escape
 hatches do not validate syntax or control flow. Never interpolate untrusted input
 into them; pass values through the normal API instead. Identifiers select code and
 should come from the application, not unrestricted user input.

@@ -35,7 +35,7 @@ final class Lua
             return $first;
         }
 
-        return Expression::raw(Layout::infix((string) $first, $operator, $conditions));
+        return Expression::raw(Layout::infix($first, $operator, $conditions));
     }
 
     /**
@@ -44,6 +44,14 @@ final class Lua
     public static function value(mixed $value): Expression
     {
         return Expression::value($value);
+    }
+
+    /**
+     * Quote UTF-8 text without escaping non-ASCII characters.
+     */
+    public static function text(string $value): Expression
+    {
+        return Expression::raw(Literal::text($value));
     }
 
     /**
@@ -78,9 +86,6 @@ final class Lua
      */
     public static function function(array $parameters, callable $body): Expression
     {
-        $script = new Script;
-        $body($script);
-
-        return Expression::function($parameters, $script->toBlock());
+        return Expression::function($parameters, Block::capture($body));
     }
 }

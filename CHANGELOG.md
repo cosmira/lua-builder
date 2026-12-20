@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 - 2026-12-20
+
+- Use `Lua::text($label)` for readable UTF-8. Ordinary PHP strings still preserve arbitrary bytes.
+- Preserve whitespace inside multiline `raw()` fragments. Only the first line receives the surrounding indentation. Use separate calls to indent individual statements.
+- Fix table indexing with Lua long strings and preserve string contents after comments with different line endings.
+- Update the Boost skill and rules example to cover text encoding, host function arguments and unconditional actions.
+
 ## 1.2.0 - 2026-12-20
 
 - Combine conditions with `Lua::all(...$checks)` and `Lua::any(...$checks)`. Lua evaluates them in order and short-circuits. Empty lists yield `true` and `false`, respectively.

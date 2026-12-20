@@ -4,40 +4,85 @@ declare(strict_types=1);
 
 namespace Cosmira\Lua;
 
+use Stringable;
+
 /** @internal */
-final class Layout
+final readonly class Layout implements Stringable
 {
     /**
-     * Leave room for the enclosing statement and its indentation.
+     * Only the builder creates lines. A raw fragment stays in one entry, even with newlines.
+     *
+     * @param list<string> $lines
      */
-    private const WIDTH = 80;
+    public function __construct(private array $lines) {}
 
     /**
-     * Keep short fragments together unless a child already spans several lines.
+     * Join fragments on the current line without flattening nested layouts.
      */
-    public static function fits(string $source): bool
+    public static function line(string|self|Expression ...$parts): string|self
     {
-        return strlen($source) <= self::WIDTH && ! str_contains($source, "\n");
+        $lines = [''];
+
+        foreach ($parts as $part) {
+            $source = $part instanceof Expression ? $part->layout() : $part;
+            $last = array_key_last($lines);
+
+            if (is_string($source)) {
+                $lines[$last] .= $source;
+
+                continue;
+            }
+
+            $rows = $source->lines;
+            $lines[$last] .= array_shift($rows);
+            array_push($lines, ...$rows);
+        }
+
+        return count($lines) === 1 ? $lines[0] : new self($lines);
     }
 
     /**
-     * Indent nonempty lines, skipping the contents of Lua long-bracket strings.
+     * Place each fragment on a new line.
      */
-    public static function indent(string $source): string
+    public static function stack(string|self|Expression ...$parts): self
     {
-        $pattern = <<<'REGEX'
-            ~
-                --(?!\[=*\[)[^\n]*+ (*SKIP)(*F)
-              | "(?:[^"\\]++|\\.)*+" (*SKIP)(*F)
-              | '(?:[^'\\]++|\\.)*+' (*SKIP)(*F)
-              | \[(=*)\[.*?\]\1\] (*SKIP)(*F)
-              | \n(?=[^\n])
-            ~sx
-            REGEX;
+        $lines = [];
+        foreach ($parts as $part) {
+            array_push($lines, ...self::rows($part));
+        }
 
-        $lines = "\n".$source;
+        return new self($lines);
+    }
 
-        return substr(preg_replace($pattern, "\n    ", $lines) ?? $lines, 1);
+    /**
+     * Keep literal strings opaque at every nesting depth.
+     *
+     * @return list<string>
+     */
+    private static function rows(string|self|Expression $part): array
+    {
+        $source = $part instanceof Expression ? $part->layout() : $part;
+
+        return $source instanceof self ? $source->lines : [$source];
+    }
+
+    /**
+     * Indent only the lines we own, leaving blank separators empty.
+     */
+    public function indent(): self
+    {
+        return new self(array_map(
+            static fn (string $line): string => $line === '' ? '' : '    '.$line,
+            $this->lines,
+        ));
+    }
+
+    /**
+     * Keep short fragments together unless a child spans several lines.
+     */
+    public static function fits(string $source): bool
+    {
+        return strlen($source) <= 80 && ! str_contains($source, "\n");
     }
 
     /**
@@ -45,24 +90,31 @@ final class Layout
      *
      * @param array<array-key, Expression> $rest
      */
-    public static function infix(string $first, string $operator, array $rest): string
-    {
-        $separator = $operator.' ';
-        $inline = $first.' '.$separator.implode(' '.$separator, $rest);
+    public static function infix(
+        string|self|Expression $first,
+        string $operator,
+        array $rest,
+    ): string|self {
+        $inline = $first.' '.$operator.' '.implode(' '.$operator.' ', $rest);
 
         if (self::fits($inline)) {
             return '('.$inline.')';
         }
 
-        return '('.$first."\n".self::indent($separator.implode("\n".$separator, $rest)).')';
+        $lines = array_map(fn (Expression $item) => self::line($operator.' ', $item), $rest);
+
+        return self::stack(
+            self::line('(', $first),
+            self::line(self::stack(...$lines)->indent(), ')'),
+        );
     }
 
     /**
-     * Wrap only between complete values, preserving the final call's return count.
+     * Wrap only between complete values.
      *
-     * @param array<array-key, string|Expression> $items
+     * @param array<array-key, string|self|Expression> $items
      */
-    public static function sequence(array $items): string
+    public static function sequence(array $items): string|self
     {
         $inline = implode(', ', $items);
 
@@ -70,6 +122,29 @@ final class Layout
             return $inline;
         }
 
-        return "\n".self::indent(implode(",\n", $items))."\n";
+        return self::stack('', self::commaLines($items), '');
+    }
+
+    /**
+     * Preserve the last call's return count by avoiding extra parentheses.
+     *
+     * @param array<array-key, string|self|Expression> $items
+     */
+    public static function commaLines(array $items): self
+    {
+        $lines = [];
+        foreach ($items as $key => $item) {
+            $lines[] = $key === array_key_last($items) ? $item : self::line($item, ',');
+        }
+
+        return self::stack(...$lines)->indent();
+    }
+
+    /**
+     * Flatten the layout only when emitting Lua.
+     */
+    public function __toString(): string
+    {
+        return implode("\n", $this->lines);
     }
 }

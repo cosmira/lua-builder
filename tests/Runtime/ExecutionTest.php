@@ -10,6 +10,7 @@ use Cosmira\Lua\Lua;
 use Cosmira\Lua\Range;
 use Cosmira\Lua\Script;
 use Cosmira\Lua\Statement as S;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
@@ -164,5 +165,48 @@ final class ExecutionTest extends TestCase
         );
 
         self::assertSame("false\tmatched\n", $this->execute($script));
+    }
+
+    public function testTextAndLongStringKeysRoundTripInLua(): void
+    {
+        $text = "Отчёты 📄\n\"開発\"\\\0".'9';
+        $script = Lua::script()
+            ->local('items', ['label' => Lua::text($text)])
+            ->call('io.write', Lua::var('items')->index(Expression::raw('[[label]]')));
+
+        self::assertSame($text, $this->execute($script));
+    }
+
+    #[TestWith(["\r"])]
+    #[TestWith(["\n"])]
+    #[TestWith(["\r\n"])]
+    #[TestWith(["\n\r"])]
+    public function testLineEndingsAfterCommentsCannotChangeStringContents(string $newline): void
+    {
+        $raw = "-- note{$newline}local text = [=[first\n  second\n\nlast]=]";
+        $script = Lua::script()->scope(fn (Script $lua) => $lua
+            ->raw($raw)
+            ->call('io.write', Lua::var('text')));
+
+        self::assertSame("first\n  second\n\nlast", $this->execute($script));
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['='])]
+    #[TestWith(['==='])]
+    public function testLongStringKeysAndValuesSurviveNestedCallsAndReturns(string $level): void
+    {
+        $payload = "first\n  second\n\nlast";
+        $key = Expression::raw("[{$level}[$payload]{$level}]");
+        $read = Lua::function([], fn (Script $lua) => $lua
+            ->local('items', [])
+            ->set(Lua::var('items')->index($key), $key)
+            ->return('prefix', Lua::var('items')->index($key)));
+
+        $script = Lua::script()
+            ->local('api', ['read' => $read])
+            ->call('io.write', Lua::call('api.read'));
+
+        self::assertSame('prefix'.$payload, $this->execute($script));
     }
 }

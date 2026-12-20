@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Cosmira\Lua;
 
-use InvalidArgumentException;
 use Stringable;
 
 /** A mutable script builder. Expressions and the assembled blocks are immutable. */
@@ -87,8 +86,8 @@ final class Script implements Stringable
     {
         return $this->add(Statement::if(
             $condition,
-            self::body($then),
-            $otherwise === null ? null : self::body($otherwise),
+            Block::capture($then),
+            $otherwise === null ? null : Block::capture($otherwise),
         ));
     }
 
@@ -99,7 +98,7 @@ final class Script implements Stringable
      */
     public function while(Expression $condition, callable $body): self
     {
-        return $this->add(Statement::while($condition, self::body($body)));
+        return $this->add(Statement::while($condition, Block::capture($body)));
     }
 
     /**
@@ -109,7 +108,7 @@ final class Script implements Stringable
      */
     public function repeat(callable $body, Expression $until): self
     {
-        return $this->add(Statement::repeat(self::body($body), $until));
+        return $this->add(Statement::repeat(Block::capture($body), $until));
     }
 
     /**
@@ -123,7 +122,7 @@ final class Script implements Stringable
             $variable,
             $range->from,
             $range->to,
-            self::body($body),
+            Block::capture($body),
             $range->step,
         ));
     }
@@ -136,7 +135,7 @@ final class Script implements Stringable
      */
     public function forEach(array $variables, Expression $iterator, callable $body): self
     {
-        return $this->add(Statement::forEach($variables, $iterator, self::body($body)));
+        return $this->add(Statement::forEach($variables, $iterator, Block::capture($body)));
     }
 
     /**
@@ -147,7 +146,7 @@ final class Script implements Stringable
      */
     public function function(string $name, array $parameters, callable $body): self
     {
-        return $this->add(Statement::function($name, $parameters, self::body($body)));
+        return $this->add(Statement::function($name, $parameters, Block::capture($body)));
     }
 
     /**
@@ -158,7 +157,7 @@ final class Script implements Stringable
      */
     public function localFunction(string $name, array $parameters, callable $body): self
     {
-        return $this->add(Statement::localFunction($name, $parameters, self::body($body)));
+        return $this->add(Statement::localFunction($name, $parameters, Block::capture($body)));
     }
 
     /**
@@ -168,7 +167,7 @@ final class Script implements Stringable
      */
     public function scope(callable $body): self
     {
-        return $this->add(Statement::scope(self::body($body)));
+        return $this->add(Statement::scope(Block::capture($body)));
     }
 
     /**
@@ -206,30 +205,13 @@ final class Script implements Stringable
     }
 
     /**
-     * Run the callback once on a fresh builder and freeze its statements.
-     *
-     * @param callable(self): mixed $callback
-     */
-    private static function body(callable $callback): Block
-    {
-        $script = new self;
-        $callback($script);
-
-        return $script->toBlock();
-    }
-
-    /**
      * Reject unreachable statements before changing the builder.
      */
     private function add(Statement $statement): self
     {
         $last = $this->statements[count($this->statements) - 1] ?? null;
 
-        if ($last?->terminatesBlock()) {
-            throw new InvalidArgumentException(
-                'return and break must be the final statement in a block.',
-            );
-        }
+        $last?->assertCanContinue();
 
         $this->statements[] = $statement;
 

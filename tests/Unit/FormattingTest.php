@@ -141,7 +141,34 @@ final class FormattingTest extends TestCase
             ini_set('pcre.backtrack_limit', $previous);
         }
 
-        self::assertStringContainsString($literal, $source);
+        self::assertSame("return {\n    $literal\n};\n", $source);
+    }
+
+    public function testOnlyTheFirstLineOfRawSourceReceivesTheOuterIndent(): void
+    {
+        $raw = "first()\n  second()\n\n-- third\r\nlast()";
+        $script = Lua::script()->scope(fn (Script $lua) => $lua
+            ->raw($raw)
+            ->call('finish'));
+
+        self::assertSame("do\n    $raw\n\n    finish();\nend\n", $script->toLua());
+    }
+
+    public function testAFunctionInAReturnedTableKeepsItsOwnLayout(): void
+    {
+        $payload = Expression::raw("[==[one\n  two\nthree]==]");
+        $read = Lua::function([], fn (Script $lua) => $lua->return($payload));
+
+        $script = Lua::script()->return(['read' => $read]);
+
+        self::assertSame(<<<LUA
+            return {
+                ["read"] = function ()
+                    return $payload;
+                end
+            };
+
+            LUA, $script->toLua());
     }
 
     public function testCommentTextDoesNotChangeTheIndentationOfLaterStatements(): void
@@ -181,5 +208,14 @@ final class FormattingTest extends TestCase
         $name = str_repeat('a', 80);
 
         self::assertSame("($name\n    or b\n    or c)", (string) Lua::any(Lua::var($name), Lua::var('b'), Lua::var('c')));
+    }
+
+    public function testCarriageReturnEndsACommentBeforeALongString(): void
+    {
+        $raw = "-- note\rlocal name = [[first\nsecond]]";
+
+        $script = Lua::script()->scope(fn (Script $lua) => $lua->raw($raw));
+
+        self::assertSame("do\n    $raw\nend\n", $script->toLua());
     }
 }

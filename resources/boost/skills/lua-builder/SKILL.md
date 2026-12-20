@@ -19,6 +19,7 @@ $source = Lua::script()->return([
 Use the application’s existing Composer autoloader. Keep runtime inputs as Lua variables. Do not replace them with sample data.
 
 Pass PHP strings and arrays directly. The builder quotes strings and escapes bytes.
+Use `Lua::text($label)` for readable UTF-8 in generated Lua. Pass binary data and unknown encodings as ordinary PHP strings.
 Lists start at 1 in Lua. Other arrays keep their keys. A null value becomes nil and removes the table entry.
 
 ## Choose what Lua evaluates
@@ -37,6 +38,7 @@ Lists start at 1 in Lua. Other arrays keep their keys. A null value becomes nil 
 
 Choose identifiers in application code. Use `->field('timeout')` for a known field.
 Keep external data out of identifiers and raw source.
+For trusted multiline Lua, `raw()` preserves internal whitespace. Use separate calls when each statement needs its own indentation.
 
 Chain operations in evaluation order. Keep the returned expression. Expressions are immutable.
 Scripts accumulate statements. Use `(clone $script)->return(...)` for each independent variant.
@@ -82,7 +84,7 @@ $source = Lua::script()
         foreach ($rules as $rule) {
             if ($rule['enabled']) {
                 $lua->if(
-                    Lua::call('matches', Lua::var('event'), $rule['filters']),
+                    Lua::call('matches', $rule['filters']),
                     fn (Script $lua) => $lua->call('apply', $rule['id']),
                 );
             }
@@ -91,8 +93,9 @@ $source = Lua::script()
     ->toLua();
 ```
 
-- Preserve the host's function names, argument order and types. Pass `null` for a required nil argument.
-- For a list of expressions, use `Lua::all(...$checks)` (empty passes) or `Lua::any(...$checks)` (empty fails). Keep checks in execution order.
+- Match each host function's name, argument count, order and types. Pass `null` for a required nil argument.
+- A parameter belongs to the enclosing function. Forward it only when the called function requires it. Here `process(event)` calls `matches(filters)` and `apply(id)`.
+- For a list of expressions, use `Lua::all(...$checks)` (empty passes) or `Lua::any(...$checks)` (empty fails). Keep checks in execution order. If an empty list means unconditional execution, emit the action directly.
 - Use `->and()`, `->or()` and `->not()` for Lua conditions. PHP operators evaluate during generation.
 - Keep opaque IDs as strings. Use `->index($id)` for a handler key and `Lua::function(['event'], $body)` for its value.
 - For optional bounds and ordered actions, see `vendor/cosmira/lua-builder/examples/rules.php`.
